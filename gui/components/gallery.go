@@ -13,7 +13,7 @@ import (
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/widget"
 	"github.com/elias-gill/walldo-in-go/config"
-	"github.com/elias-gill/walldo-in-go/fuzzyEngine/matching"
+	"github.com/elias-gill/walldo-in-go/fuzzy_engine/matching"
 	"github.com/elias-gill/walldo-in-go/images"
 	"github.com/elias-gill/walldo-in-go/wallpaper"
 )
