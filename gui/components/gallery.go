@@ -12,6 +12,7 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/widget"
+	"github.com/cognusion/imaging"
 	"github.com/elias-gill/walldo-in-go/config"
 	"github.com/elias-gill/walldo-in-go/fuzzy_engine/matching"
 	"github.com/elias-gill/walldo-in-go/images"
@@ -33,6 +34,14 @@ type thumbJob struct {
 	image images.Image
 	token int
 }
+
+type thumbResult struct {
+	card  *wallpaperCard
+	token int
+	img   *canvas.Image
+}
+
+const thumbBatchSize = 3
 
 type WallpaperGallery struct {
 	rootContainer *fyne.Container
@@ -180,7 +189,9 @@ func (w *WallpaperGallery) fillContainers(ctx context.Context, jobs []thumbJob) 
 	}
 
 	queue := make(chan thumbJob, len(jobs))
+	results := make(chan thumbResult, len(jobs))
 	var wg sync.WaitGroup
+	var collectorWg sync.WaitGroup
 
 	for i := 0; i < workers; i++ {
 		wg.Add(1)
@@ -194,56 +205,88 @@ func (w *WallpaperGallery) fillContainers(ctx context.Context, jobs []thumbJob) 
 				}
 
 				if err := job.image.GenerateThumbnail(); err != nil {
-					w.mu.Lock()
-					if job.card.token == job.token {
-						job.card.loading = false
-					}
-					w.mu.Unlock()
+					w.failThumb(job)
 					continue
 				}
 
-				img := canvas.NewImageFromFile(job.image.Thumbnail)
+				// Decode off the UI thread so the card only receives a ready image.
+				decoded, err := imaging.Open(job.image.Thumbnail)
+				if err != nil {
+					w.failThumb(job)
+					continue
+				}
+
+				img := canvas.NewImageFromImage(decoded)
 				img.ScaleMode = canvas.ImageScaleFastest
 				img.FillMode = canvas.ImageFillContain
 
 				select {
 				case <-ctx.Done():
 					return
-				default:
+				case results <- thumbResult{card: job.card, token: job.token, img: img}:
 				}
-
-				fyne.DoAndWait(func() {
-					w.mu.Lock()
-					defer w.mu.Unlock()
-					if job.card.token != job.token {
-						return
-					}
-
-					if job.card.img != nil {
-						job.card.container.Remove(job.card.img)
-						job.card.img = nil
-					}
-					job.card.img = img
-					job.card.loaded = true
-					job.card.loading = false
-					job.card.container.Add(img)
-					job.card.container.Refresh()
-				})
 			}
 		}()
 	}
 
+	collectorWg.Add(1)
+	go func() {
+		defer collectorWg.Done()
+		batch := make([]thumbResult, 0, thumbBatchSize)
+		for res := range results {
+			batch = append(batch, res)
+			if len(batch) >= thumbBatchSize {
+				w.applyThumbBatch(batch)
+				batch = make([]thumbResult, 0, thumbBatchSize)
+			}
+		}
+		if len(batch) > 0 {
+			w.applyThumbBatch(batch)
+		}
+	}()
+
+producer:
 	for _, job := range jobs {
 		select {
 		case <-ctx.Done():
-			close(queue)
-			return
-		default:
-			queue <- job
+			break producer
+		case queue <- job:
 		}
 	}
 	close(queue)
 	wg.Wait()
+	close(results)
+	collectorWg.Wait()
+}
+
+func (w *WallpaperGallery) failThumb(job thumbJob) {
+	w.mu.Lock()
+	if job.card.token == job.token {
+		job.card.loading = false
+	}
+	w.mu.Unlock()
+}
+
+func (w *WallpaperGallery) applyThumbBatch(batch []thumbResult) {
+	items := append([]thumbResult(nil), batch...)
+	fyne.Do(func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		for _, res := range items {
+			if res.card.token != res.token {
+				continue
+			}
+			if res.card.img != nil {
+				res.card.container.Remove(res.card.img)
+				res.card.img = nil
+			}
+			res.card.img = res.img
+			res.card.loaded = true
+			res.card.loading = false
+			res.card.container.Add(res.img)
+			res.card.container.Refresh()
+		}
+	})
 }
 
 func gridScale() (float32, float32) {
