@@ -2,31 +2,26 @@ package components
 
 import (
 	"context"
-	"log"
+	"image"
 	"runtime"
 	"sync"
 	"time"
 
 	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/layout"
-	"fyne.io/fyne/v2/widget"
 	"github.com/cognusion/imaging"
 	"github.com/elias-gill/walldo-in-go/config"
 	"github.com/elias-gill/walldo-in-go/fuzzy_engine/matching"
 	"github.com/elias-gill/walldo-in-go/images"
-	"github.com/elias-gill/walldo-in-go/wallpaper"
 )
 
 type wallpaperCard struct {
-	image       images.Image
-	container   *fyne.Container
-	applyButton *widget.Button
-	img         *canvas.Image
-	loaded      bool
-	loading     bool
-	token       int
+	image   images.Image
+	cell    *wallpaperCell
+	loaded  bool
+	loading bool
+	token   int
 }
 
 type thumbJob struct {
@@ -38,7 +33,7 @@ type thumbJob struct {
 type thumbResult struct {
 	card  *wallpaperCard
 	token int
-	img   *canvas.Image
+	image image.Image
 }
 
 const thumbBatchSize = 3
@@ -133,17 +128,9 @@ func (w *WallpaperGallery) RenderGrid(targetImages []images.Image) {
 	for i, img := range targetImages {
 		card, exists := w.cards[img.Path]
 		if !exists {
-			pathCopy := img.Path
-			button := widget.NewButton("", func() {
-				err := wallpaper.SetWallpaper(pathCopy, config.Config.WallpfillMode)
-				if err != nil {
-					log.Println("Error setting wallpaper:", err)
-				}
-			})
 			card = &wallpaperCard{
-				image:       img,
-				container:   container.NewStack(button),
-				applyButton: button,
+				image: img,
+				cell:  newWallpaperCell(img.Path),
 			}
 			w.cards[img.Path] = card
 		} else if card.image.Thumbnail != img.Thumbnail {
@@ -171,7 +158,7 @@ func (w *WallpaperGallery) RenderGrid(targetImages []images.Image) {
 
 		w.gridLayout.RemoveAll()
 		for _, card := range targetCards {
-			w.gridLayout.Add(card.container)
+			w.gridLayout.Add(card.cell)
 		}
 		w.gridLayout.Layout = layout.NewGridWrapLayout(fyne.NewSize(gridScale()))
 		w.gridLayout.Refresh()
@@ -216,14 +203,10 @@ func (w *WallpaperGallery) fillContainers(ctx context.Context, jobs []thumbJob) 
 					continue
 				}
 
-				img := canvas.NewImageFromImage(decoded)
-				img.ScaleMode = canvas.ImageScaleFastest
-				img.FillMode = canvas.ImageFillContain
-
 				select {
 				case <-ctx.Done():
 					return
-				case results <- thumbResult{card: job.card, token: job.token, img: img}:
+				case results <- thumbResult{card: job.card, token: job.token, image: decoded}:
 				}
 			}
 		}()
@@ -276,15 +259,9 @@ func (w *WallpaperGallery) applyThumbBatch(batch []thumbResult) {
 			if res.card.token != res.token {
 				continue
 			}
-			if res.card.img != nil {
-				res.card.container.Remove(res.card.img)
-				res.card.img = nil
-			}
-			res.card.img = res.img
+			res.card.cell.setImage(res.image)
 			res.card.loaded = true
 			res.card.loading = false
-			res.card.container.Add(res.img)
-			res.card.container.Refresh()
 		}
 	})
 }
