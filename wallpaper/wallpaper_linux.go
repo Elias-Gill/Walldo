@@ -92,8 +92,10 @@ func setFehBg(file string, mode FillStyle) error {
 		fehMode = "--bg-max"
 	case FILL_TILE:
 		fehMode = "--bg-tile"
+	case FILL_ZOOM:
+		fehMode = "--bg-fill"
 	default:
-		fmt.Fprintf(os.Stderr, "Wallpaper mode not supported, defaulting to FILL_ZOOM\n")
+		fmt.Fprintf(os.Stderr, "Wallpaper mode %s not supported, defaulting to FILL_ZOOM\n", mode)
 		fehMode = "--bg-fill"
 	}
 	return exec.Command("feh", fehMode, file).Run()
@@ -129,8 +131,10 @@ func setLxde(file string, mode FillStyle) error {
 		lxdeMode = "fit"
 	case FILL_TILE:
 		lxdeMode = "tile"
+	case FILL_ZOOM:
+		lxdeMode = "fill"
 	default:
-		fmt.Fprintf(os.Stderr, "Wallpaper mode not supported, defaulting to FILL_ZOOM\n")
+		fmt.Fprintf(os.Stderr, "Wallpaper mode %s not supported, defaulting to FILL_ZOOM\n", mode)
 		lxdeMode = "fill"
 	}
 
@@ -159,8 +163,10 @@ func setWayland(file string, mode FillStyle) error {
 		waylandMode = "fit"
 	case FILL_TILE:
 		waylandMode = "tile"
+	case FILL_ZOOM:
+		waylandMode = "fill"
 	default:
-		fmt.Fprintf(os.Stderr, "Wallpaper mode not supported, defaulting to FILL_ZOOM\n")
+		fmt.Fprintf(os.Stderr, "Wallpaper mode %s not supported, defaulting to FILL_ZOOM\n", mode)
 		waylandMode = "fill"
 	}
 
@@ -221,8 +227,10 @@ func getGNOMEString(mode FillStyle) string {
 		return "scaled"
 	case FILL_TILE:
 		return "wallpaper"
+	case FILL_ZOOM:
+		return "zoom"
 	default:
-		fmt.Fprintf(os.Stderr, "Wallpaper mode not supported, defaulting to FILL_ZOOM\n")
+		fmt.Fprintf(os.Stderr, "Wallpaper mode %s not supported, defaulting to FILL_ZOOM\n", mode)
 		return "zoom"
 	}
 }
@@ -239,8 +247,10 @@ func setKDEMode(mode FillStyle) error {
 		kdeMode = "0"
 	case FILL_TILE:
 		kdeMode = "3"
+	case FILL_ZOOM:
+		kdeMode = "1"
 	default:
-		fmt.Fprintf(os.Stderr, "Wallpaper mode not supported, defaulting to FILL_ZOOM\n")
+		fmt.Fprintf(os.Stderr, "Wallpaper mode %s not supported, defaulting to FILL_ZOOM\n", mode)
 		kdeMode = "1"
 	}
 
@@ -281,8 +291,10 @@ func getXFCEString(mode FillStyle) string {
 		return "3"
 	case FILL_TILE:
 		return "2"
+	case FILL_ZOOM:
+		return "5"
 	default:
-		fmt.Fprintf(os.Stderr, "Wallpaper mode not supported, defaulting to FILL_ZOOM\n")
+		fmt.Fprintf(os.Stderr, "Wallpaper mode %s not supported, defaulting to FILL_ZOOM\n", mode)
 		return "5"
 	}
 }

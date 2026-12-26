@@ -27,9 +27,11 @@ func SetWallpaper(path string, mode FillStyle) error {
 		displayMode = "fill screen"
 	case FILL_SCALE:
 		displayMode = "as fit"
+	case FILL_CENTER:
+		displayMode = "center"
 	default:
 		// Use FILL_CENTER as default to prevent sudden crashes
-		fmt.Fprintf(os.Stderr, "Wallpaper mode not supported, defaulting to FILL_CENTER")
+		fmt.Fprintf(os.Stderr, "Wallpaper mode %s not supported, defaulting to FILL_CENTER\n", mode)
 		displayMode = "center"
 	}
 

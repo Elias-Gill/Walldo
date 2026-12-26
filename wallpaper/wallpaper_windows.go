@@ -88,9 +88,11 @@ func setWallpaperMode(mode FillStyle) error {
 		style = "6"
 	case FILL_SCALE:
 		style = "2"
+	case FILL_ZOOM:
+		style = "22"
 	default:
 		// Use FILL_ZOOM as default to prevent sudden crashes
-		fmt.Fprintf(os.Stderr, "Wallpaper mode not supported, defaulting to FILL_ZOOM")
+		fmt.Fprintf(os.Stderr, "Wallpaper mode %s not supported, defaulting to FILL_ZOOM\n", mode)
 		style = "22"
 	}
 
