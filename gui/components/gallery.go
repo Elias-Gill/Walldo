@@ -22,17 +22,28 @@ type wallpaperCard struct {
 	image       images.Image
 	container   *fyne.Container
 	applyButton *widget.Button
+	img         *canvas.Image
+	loaded      bool
+	loading     bool
+	token       int
+}
+
+type thumbJob struct {
+	card  *wallpaperCard
+	image images.Image
+	token int
 }
 
 type WallpaperGallery struct {
 	rootContainer *fyne.Container
 	gridLayout    *fyne.Container
-	cards         []wallpaperCard
+	cards         map[string]*wallpaperCard
 	allImages     []images.Image
 	allPaths      []string // Cached paths to avoid allocations on every keystroke
 
 	debounceTimer *time.Timer
 	cancelWorkers context.CancelFunc // Cancels previous rendering routines
+	renderSeq     int
 	mu            sync.Mutex
 }
 
@@ -46,6 +57,7 @@ func NewGallery() *WallpaperGallery {
 	return &WallpaperGallery{
 		gridLayout:    grid,
 		rootContainer: rootContainer,
+		cards:         make(map[string]*wallpaperCard),
 	}
 }
 
@@ -103,64 +115,94 @@ func (w *WallpaperGallery) RenderGrid(targetImages []images.Image) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	w.cancelWorkers = cancel
-	w.mu.Unlock()
+	w.renderSeq++
+	seq := w.renderSeq
 
 	// Prepare data state off the main UI thread
-	cards := make([]wallpaperCard, len(targetImages))
+	targetCards := make([]*wallpaperCard, len(targetImages))
+	jobs := make([]thumbJob, 0, len(targetImages))
 	for i, img := range targetImages {
-		imgCopy := img.Path
-		button := widget.NewButton("", func() {
-			err := wallpaper.SetWallpaper(imgCopy, config.Config.WallpfillMode)
-			if err != nil {
-				log.Println("Error setting wallpaper:", err)
+		card, exists := w.cards[img.Path]
+		if !exists {
+			pathCopy := img.Path
+			button := widget.NewButton("", func() {
+				err := wallpaper.SetWallpaper(pathCopy, config.Config.WallpfillMode)
+				if err != nil {
+					log.Println("Error setting wallpaper:", err)
+				}
+			})
+			card = &wallpaperCard{
+				image:       img,
+				container:   container.NewStack(button),
+				applyButton: button,
 			}
-		})
-		cards[i] = wallpaperCard{
-			image:       img,
-			container:   container.NewStack(button),
-			applyButton: button,
+			w.cards[img.Path] = card
+		} else if card.image.Thumbnail != img.Thumbnail {
+			card.image = img
+			card.loaded = false
+		}
+
+		targetCards[i] = card
+		if !card.loaded {
+			card.token++
+			card.loading = true
+			jobs = append(jobs, thumbJob{card: card, image: card.image, token: card.token})
 		}
 	}
+	w.mu.Unlock()
 
 	// Safely perform structural mutations inside the main GUI thread loop
 	fyne.DoAndWait(func() {
+		w.mu.Lock()
+		stale := seq != w.renderSeq
+		w.mu.Unlock()
+		if stale {
+			return
+		}
+
 		w.gridLayout.RemoveAll()
-		w.cards = cards
-		for _, card := range cards {
+		for _, card := range targetCards {
 			w.gridLayout.Add(card.container)
 		}
 		w.gridLayout.Layout = layout.NewGridWrapLayout(fyne.NewSize(gridScale()))
 		w.gridLayout.Refresh()
 	})
 
-	go w.fillContainers(ctx, cards)
+	if len(jobs) > 0 {
+		go w.fillContainers(ctx, jobs)
+	}
 }
 
-func (w *WallpaperGallery) fillContainers(ctx context.Context, cards []wallpaperCard) {
+func (w *WallpaperGallery) fillContainers(ctx context.Context, jobs []thumbJob) {
 	workers := runtime.NumCPU() / 2
 	if workers <= 0 {
 		workers = 1
 	}
 
-	jobs := make(chan wallpaperCard, len(cards))
+	queue := make(chan thumbJob, len(jobs))
 	var wg sync.WaitGroup
 
 	for i := 0; i < workers; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for card := range jobs {
+			for job := range queue {
 				select {
 				case <-ctx.Done():
 					return
 				default:
 				}
 
-				if err := card.image.GenerateThumbnail(); err != nil {
+				if err := job.image.GenerateThumbnail(); err != nil {
+					w.mu.Lock()
+					if job.card.token == job.token {
+						job.card.loading = false
+					}
+					w.mu.Unlock()
 					continue
 				}
 
-				img := canvas.NewImageFromFile(card.image.Thumbnail)
+				img := canvas.NewImageFromFile(job.image.Thumbnail)
 				img.ScaleMode = canvas.ImageScaleFastest
 				img.FillMode = canvas.ImageFillContain
 
@@ -171,23 +213,36 @@ func (w *WallpaperGallery) fillContainers(ctx context.Context, cards []wallpaper
 				}
 
 				fyne.DoAndWait(func() {
-					card.container.Add(img)
-					card.container.Refresh()
+					w.mu.Lock()
+					defer w.mu.Unlock()
+					if job.card.token != job.token {
+						return
+					}
+
+					if job.card.img != nil {
+						job.card.container.Remove(job.card.img)
+						job.card.img = nil
+					}
+					job.card.img = img
+					job.card.loaded = true
+					job.card.loading = false
+					job.card.container.Add(img)
+					job.card.container.Refresh()
 				})
 			}
 		}()
 	}
 
-	for _, card := range cards {
+	for _, job := range jobs {
 		select {
 		case <-ctx.Done():
-			close(jobs)
+			close(queue)
 			return
 		default:
-			jobs <- card
+			queue <- job
 		}
 	}
-	close(jobs)
+	close(queue)
 	wg.Wait()
 }
 
