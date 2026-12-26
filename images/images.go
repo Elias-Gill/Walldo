@@ -98,8 +98,8 @@ func (i Image) GenerateThumbnail() error {
 		return err
 	}
 
-	// Box averaging avoids the aliasing of NearestNeighbor when shrinking
-	src = imaging.Thumbnail(src, 140, 120, imaging.Box)
+	// Fast scaling algorithm configuration
+	src = imaging.Thumbnail(src, 140, 120, imaging.NearestNeighbor)
 	return imaging.Save(src, i.Thumbnail)
 }
 
@@ -107,7 +107,6 @@ func (i Image) GenerateThumbnail() error {
 func generateUniqName(imagePath string) string {
 	hasher := md5.New()
 	hasher.Write([]byte(imagePath))
-	hasher.Write([]byte("|box"))
 	filename := hex.EncodeToString(hasher.Sum(nil)) + ".jpg"
 	return filepath.Join(config.Config.CachePath, filename)
 }
