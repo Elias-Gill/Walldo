@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"runtime"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -257,6 +258,7 @@ producer:
 	wg.Wait()
 	close(results)
 	collectorWg.Wait()
+	debug.FreeOSMemory()
 }
 
 func (w *WallpaperGallery) failThumb(job thumbJob) {

@@ -3,7 +3,9 @@ package images
 import (
 	"crypto/md5"
 	"encoding/hex"
+	"image"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -98,9 +100,43 @@ func (i Image) GenerateThumbnail() error {
 		return err
 	}
 
-	// Fast scaling algorithm configuration
-	src = imaging.Thumbnail(src, 140, 120, imaging.NearestNeighbor)
-	return imaging.Save(src, i.Thumbnail)
+	thumb := makeThumbnail(src, 140, 120, imaging.NearestNeighbor)
+	return imaging.Save(thumb, i.Thumbnail)
+}
+
+// makeThumbnail scales first and crops the small result afterwards. imaging.Fill
+// crops the full-size source into a new image before scaling it down, which
+// duplicates most of a large photo in memory per worker.
+func makeThumbnail(img image.Image, dstW, dstH int, filter imaging.ResampleFilter) *image.NRGBA {
+	srcBounds := img.Bounds()
+	srcW, srcH := srcBounds.Dx(), srcBounds.Dy()
+	if srcW <= 0 || srcH <= 0 {
+		return &image.NRGBA{}
+	}
+
+	srcAspect := float64(srcW) / float64(srcH)
+	dstAspect := float64(dstW) / float64(dstH)
+
+	var scaledW, scaledH int
+	if srcAspect > dstAspect {
+		scaledH = dstH
+		scaledW = int(math.Round(float64(dstH) * srcAspect))
+	} else {
+		scaledW = dstW
+		scaledH = int(math.Round(float64(dstW) / srcAspect))
+	}
+	if scaledW < dstW {
+		scaledW = dstW
+	}
+	if scaledH < dstH {
+		scaledH = dstH
+	}
+
+	resized := imaging.Resize(img, scaledW, scaledH, filter)
+	if scaledW == dstW && scaledH == dstH {
+		return resized
+	}
+	return imaging.CropAnchor(resized, dstW, dstH, imaging.Center)
 }
 
 // Creates an MD5 checksum of the absolute path to prevent thumbnail cross-collisions
