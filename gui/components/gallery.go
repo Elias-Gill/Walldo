@@ -171,7 +171,6 @@ func (w *WallpaperGallery) fillContainers(ctx context.Context, cards []wallpaper
 				}
 
 				fyne.DoAndWait(func() {
-					card.container.Add(card.applyButton)
 					card.container.Add(img)
 					card.container.Refresh()
 				})
